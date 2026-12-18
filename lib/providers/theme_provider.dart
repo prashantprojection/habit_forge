@@ -3,13 +3,34 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:habit_forge/services/local_storage_service.dart';
 import 'package:habit_forge/providers/storage_provider.dart';
 
-final themeNotifierProvider = StateNotifierProvider<ThemeNotifier, ThemeMode>((ref) {
+enum ThemeVariant { classic, aurora, minimal }
+
+class ThemeState {
+  final ThemeMode mode;
+  final ThemeVariant variant;
+
+  const ThemeState({required this.mode, required this.variant});
+
+  ThemeState copyWith({ThemeMode? mode, ThemeVariant? variant}) {
+    return ThemeState(
+      mode: mode ?? this.mode,
+      variant: variant ?? this.variant,
+    );
+  }
+}
+
+final themeNotifierProvider = StateNotifierProvider<ThemeNotifier, ThemeState>((
+  ref,
+) {
   final localStorageService = ref.watch(localStorageServiceProvider);
   return ThemeNotifier(localStorageService);
 });
 
-class ThemeNotifier extends StateNotifier<ThemeMode> {
-  ThemeNotifier(this._localStorageService) : super(ThemeMode.light) {
+class ThemeNotifier extends StateNotifier<ThemeState> {
+  ThemeNotifier(this._localStorageService)
+    : super(
+        const ThemeState(mode: ThemeMode.light, variant: ThemeVariant.classic),
+      ) {
     _loadTheme();
   }
 
@@ -17,54 +38,47 @@ class ThemeNotifier extends StateNotifier<ThemeMode> {
 
   Future<void> _loadTheme() async {
     final themeMode = await _localStorageService.getThemeMode();
-    if (themeMode == 'dark') {
-      state = ThemeMode.dark;
-    } else {
-      state = ThemeMode.light;
+    final themeVariantString = await _localStorageService.getThemeVariant();
+
+    final mode = themeMode == 'dark' ? ThemeMode.dark : ThemeMode.light;
+    final variant = _parseThemeVariant(themeVariantString);
+
+    state = ThemeState(mode: mode, variant: variant);
+  }
+
+  ThemeVariant _parseThemeVariant(String? variantString) {
+    switch (variantString) {
+      case 'aurora':
+        return ThemeVariant.aurora;
+      case 'minimal':
+        return ThemeVariant.minimal;
+      default:
+        return ThemeVariant.classic;
+    }
+  }
+
+  String _variantToString(ThemeVariant variant) {
+    switch (variant) {
+      case ThemeVariant.aurora:
+        return 'aurora';
+      case ThemeVariant.minimal:
+        return 'minimal';
+      case ThemeVariant.classic:
+        return 'classic';
     }
   }
 
   void toggleTheme() {
-    state = state == ThemeMode.light ? ThemeMode.dark : ThemeMode.light;
-    _localStorageService.setThemeMode(state == ThemeMode.dark ? 'dark' : 'light');
+    state = state.copyWith(
+      mode: state.mode == ThemeMode.light ? ThemeMode.dark : ThemeMode.light,
+    );
+    _localStorageService.setThemeMode(
+      state.mode == ThemeMode.dark ? 'dark' : 'light',
+    );
   }
-}
 
-class AppTheme {
-  static final lightTheme = ThemeData(
-    primarySwatch: Colors.teal,
-    visualDensity: VisualDensity.adaptivePlatformDensity,
-    scaffoldBackgroundColor: Colors.grey[50],
-    cardColor: Colors.white,
-    dividerColor: Colors.grey[200],
-    appBarTheme: AppBarTheme(
-      backgroundColor: Colors.grey[50],
-      elevation: 0,
-      iconTheme: IconThemeData(color: Colors.grey[800]),
-      titleTextStyle: TextStyle(
-        color: Colors.grey[800],
-        fontWeight: FontWeight.bold,
-        fontSize: 20,
-      ),
-    ),
-  );
-
-  static final darkTheme = ThemeData(
-    primarySwatch: Colors.teal,
-    visualDensity: VisualDensity.adaptivePlatformDensity,
-    scaffoldBackgroundColor: Colors.grey[900],
-    cardColor: Colors.grey[800],
-    dividerColor: Colors.grey[700],
-    appBarTheme: AppBarTheme(
-      backgroundColor: Colors.grey[900],
-      elevation: 0,
-      iconTheme: const IconThemeData(color: Colors.white),
-      titleTextStyle: const TextStyle(
-        color: Colors.white,
-        fontWeight: FontWeight.bold,
-        fontSize: 20,
-      ),
-    ),
-    brightness: Brightness.dark,
-  );
+  void setThemeVariant(ThemeVariant variant) {
+    state = state.copyWith(variant: variant);
+    _localStorageService.setThemeVariant(_variantToString(variant));
+  }
 }

@@ -4,11 +4,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:habit_forge/models/habit.dart';
 import 'package:habit_forge/providers/habit_provider.dart';
 import 'package:habit_forge/widgets/icon_picker_dialog.dart';
+import 'package:habit_forge/widgets/duration_input_widget.dart';
+import 'package:habit_forge/utils/app_colors.dart';
 
 class AddEditHabitScreen extends ConsumerStatefulWidget {
-  final Habit? habitToEdit;
+  final Habit? habit;
 
-  const AddEditHabitScreen({super.key, this.habitToEdit});
+  const AddEditHabitScreen({super.key, this.habit});
 
   @override
   ConsumerState<AddEditHabitScreen> createState() => _AddEditHabitScreenState();
@@ -20,39 +22,48 @@ class _AddEditHabitScreenState extends ConsumerState<AddEditHabitScreen> {
   late IconData _selectedIcon;
   late TextEditingController _targetQuantityController;
   late TextEditingController _durationController;
-  late TextEditingController _noteController;
   late TextEditingController _customUnitController;
 
   String? _selectedUnit;
   bool _showCustomUnitField = false;
 
   HabitType _selectedHabitType = HabitType.daily;
+  HabitType _selectedGoalType =
+      HabitType.daily; // For goal tracking (none, numeric, timed)
+  bool _isSpecificDays = false; // For schedule (daily vs specific days)
   Set<DayOfWeek> _selectedDays = {};
+  int _durationInSeconds = 0; // Track duration in seconds for better validation
 
   final List<String> _commonUnits = [
     'glasses',
     'km',
     'pages',
     'steps',
-    'Other'
+    'Other',
   ];
 
   @override
   void initState() {
     super.initState();
-    final habit = widget.habitToEdit;
+    final habit = widget.habit;
     _nameController = TextEditingController(text: habit?.name ?? '');
     _selectedIcon = habit?.icon ?? Icons.star;
     _selectedHabitType = habit?.type ?? HabitType.daily;
+    _selectedGoalType = habit?.type ?? HabitType.daily;
+    _isSpecificDays = habit?.type == HabitType.specificDays;
     _targetQuantityController = TextEditingController(
       text: habit?.targetQuantity?.toString() ?? '',
     );
     _durationController = TextEditingController(
       text: habit?.durationInMinutes?.toString() ?? '',
     );
-    _noteController = TextEditingController(text: habit?.note ?? '');
     _customUnitController = TextEditingController();
     _selectedDays = habit?.frequency.toSet() ?? {};
+
+    // Initialize duration in seconds from existing habit
+    if (habit != null) {
+      _durationInSeconds = habit.effectiveDurationInSeconds ?? 0;
+    }
 
     if (habit?.unit != null && !_commonUnits.contains(habit?.unit)) {
       _selectedUnit = 'Other';
@@ -68,13 +79,35 @@ class _AddEditHabitScreenState extends ConsumerState<AddEditHabitScreen> {
     _nameController.dispose();
     _targetQuantityController.dispose();
     _durationController.dispose();
-    _noteController.dispose();
     _customUnitController.dispose();
     super.dispose();
   }
 
   void _submitForm() {
     if (_formKey.currentState!.validate()) {
+      // Additional validation for timed goals
+      if (_selectedGoalType == HabitType.timedGoal && _durationInSeconds < 30) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: const Row(
+              children: [
+                Icon(Icons.error, color: Colors.white, size: 20),
+                SizedBox(width: 8),
+                Expanded(
+                  child: Text('Timed goals must be at least 30 seconds'),
+                ),
+              ],
+            ),
+            backgroundColor: Colors.red,
+            behavior: SnackBarBehavior.floating,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+            ),
+          ),
+        );
+        return;
+      }
+
       _formKey.currentState!.save();
       final habitNotifier = ref.read(habitNotifierProvider.notifier);
 
@@ -87,35 +120,46 @@ class _AddEditHabitScreenState extends ConsumerState<AddEditHabitScreen> {
         }
       }
 
+      // Determine the final habit type based on schedule and goal
+      HabitType finalHabitType;
+      if (_isSpecificDays) {
+        finalHabitType = HabitType.specificDays;
+      } else {
+        finalHabitType = _selectedGoalType;
+      }
+
       final newHabit = Habit(
-        id: widget.habitToEdit?.id ?? DateTime.now().toIso8601String(),
+        id: widget.habit?.id ?? DateTime.now().toIso8601String(),
         name: _nameController.text,
         iconCodePoint: _selectedIcon.codePoint,
         iconFontFamily: _selectedIcon.fontFamily,
-        creationDate: widget.habitToEdit?.creationDate ?? DateTime.now(),
-        type: _selectedHabitType,
-        targetQuantity: _selectedHabitType == HabitType.numericCounter &&
+        creationDate: widget.habit?.creationDate ?? DateTime.now(),
+        type: finalHabitType,
+        targetQuantity:
+            _selectedGoalType == HabitType.numericCounter &&
                 _targetQuantityController.text.isNotEmpty
             ? double.tryParse(_targetQuantityController.text)
             : null,
         unit: unit,
-        frequency: _selectedHabitType == HabitType.specificDays
-            ? _selectedDays.toList()
-            : [],
-        durationInMinutes: _selectedHabitType == HabitType.timedGoal &&
-                _durationController.text.isNotEmpty
-            ? int.tryParse(_durationController.text)
+        frequency: _isSpecificDays ? _selectedDays.toList() : [],
+        durationInMinutes:
+            _selectedGoalType == HabitType.timedGoal && _durationInSeconds > 0
+            ? (_durationInSeconds / 60)
+                  .round() // Convert seconds to minutes for backward compatibility
             : null,
-        note: _noteController.text.isNotEmpty ? _noteController.text : null,
-        completedDates: widget.habitToEdit?.completedDates ?? [],
-        streak: widget.habitToEdit?.streak ?? 0,
-        isArchived: widget.habitToEdit?.isArchived ?? false,
+        durationInSeconds:
+            _selectedGoalType == HabitType.timedGoal && _durationInSeconds > 0
+            ? _durationInSeconds
+            : null,
+        completedDates: widget.habit?.completedDates ?? [],
+        streak: widget.habit?.streak ?? 0,
+        isArchived: widget.habit?.isArchived ?? false,
         updatedAt: DateTime.now(),
-        currentProgress: widget.habitToEdit?.currentProgress ?? 0.0,
-        timerStartTime: widget.habitToEdit?.timerStartTime,
+        currentProgress: widget.habit?.currentProgress ?? 0.0,
+        timerStartTime: widget.habit?.timerStartTime,
       );
 
-      if (widget.habitToEdit == null) {
+      if (widget.habit == null) {
         habitNotifier.addHabit(
           newHabit.name,
           _selectedIcon,
@@ -124,7 +168,30 @@ class _AddEditHabitScreenState extends ConsumerState<AddEditHabitScreen> {
           targetQuantity: newHabit.targetQuantity,
           unit: newHabit.unit,
           durationInMinutes: newHabit.durationInMinutes,
-          note: newHabit.note,
+          durationInSeconds: newHabit.durationInSeconds,
+        );
+
+        Navigator.of(context).pop();
+
+        // Show success message for creation
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Row(
+              children: [
+                const Icon(Icons.check_circle, color: Colors.white, size: 20),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text('"${newHabit.name}" created successfully!'),
+                ),
+              ],
+            ),
+            backgroundColor: Colors.green,
+            behavior: SnackBarBehavior.floating,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+            ),
+            duration: const Duration(seconds: 3),
+          ),
         );
       } else {
         habitNotifier.editHabit(
@@ -136,10 +203,32 @@ class _AddEditHabitScreenState extends ConsumerState<AddEditHabitScreen> {
           newTargetQuantity: newHabit.targetQuantity,
           newUnit: newHabit.unit,
           newDurationInMinutes: newHabit.durationInMinutes,
-          newNote: newHabit.note,
+          newDurationInSeconds: newHabit.durationInSeconds,
+        );
+
+        Navigator.of(context).pop();
+
+        // Show success message for update
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Row(
+              children: [
+                const Icon(Icons.update, color: Colors.white, size: 20),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text('"${newHabit.name}" updated successfully!'),
+                ),
+              ],
+            ),
+            backgroundColor: Colors.blue,
+            behavior: SnackBarBehavior.floating,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+            ),
+            duration: const Duration(seconds: 3),
+          ),
         );
       }
-      Navigator.of(context).pop();
     }
   }
 
@@ -164,230 +253,371 @@ class _AddEditHabitScreenState extends ConsumerState<AddEditHabitScreen> {
   }
 
   void _deleteHabit() async {
+    if (widget.habit == null) return;
+
     final bool confirmDelete = await showDialog(
       context: context,
+      barrierDismissible: false,
       builder: (BuildContext context) {
-        return AlertDialog(
-          title: const Text('Confirm Delete'),
-          content: const Text(
-            'Are you sure you want to delete this habit? This action cannot be undone.',
+        final theme = Theme.of(context);
+        final habit = widget.habit!;
+
+        return Dialog(
+          backgroundColor: Colors.transparent,
+          child: Container(
+            margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 40),
+            constraints: const BoxConstraints(
+              maxWidth: 600, // Much wider max width
+              minWidth: 320, // Smaller min width for mobile
+            ),
+            decoration: BoxDecoration(
+              color: theme.scaffoldBackgroundColor,
+              borderRadius: BorderRadius.circular(24),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.2),
+                  blurRadius: 20,
+                  offset: const Offset(0, 8),
+                ),
+              ],
+            ),
+            child: Padding(
+              padding: const EdgeInsets.all(28), // Slightly increased padding
+              child: IntrinsicHeight(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    // Header with icon and title in a row
+                    Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(12), // Reduced padding
+                          decoration: BoxDecoration(
+                            color: Colors.red.withValues(alpha: 0.1),
+                            borderRadius: BorderRadius.circular(16),
+                          ),
+                          child: const Icon(
+                            Icons.warning_rounded,
+                            color: Colors.red,
+                            size: 36, // Reduced size
+                          ),
+                        ),
+                        const SizedBox(width: 16),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Delete Habit?',
+                                style: theme.textTheme.headlineSmall?.copyWith(
+                                  fontWeight: FontWeight.bold,
+                                  color: Colors.red,
+                                ),
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                'This action cannot be undone',
+                                style: theme.textTheme.bodyMedium?.copyWith(
+                                  color: Colors.red.withValues(alpha: 0.8),
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 20),
+
+                    // Content with habit info and warning
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        // Habit info
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.all(16),
+                          decoration: BoxDecoration(
+                            color: Colors.grey.withValues(alpha: 0.1),
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(
+                              color: Colors.grey.withValues(alpha: 0.3),
+                              width: 1,
+                            ),
+                          ),
+                          child: Row(
+                            children: [
+                              Icon(
+                                IconData(
+                                  habit.iconCodePoint,
+                                  fontFamily: habit.iconFontFamily,
+                                ),
+                                color: AppColors.getPrimaryColor(context),
+                                size: 24,
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      habit.name,
+                                      style: theme.textTheme.titleMedium
+                                          ?.copyWith(
+                                            fontWeight: FontWeight.bold,
+                                          ),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                    const SizedBox(height: 4),
+                                    Text(
+                                      'Created ${_formatDate(habit.creationDate)}',
+                                      style: theme.textTheme.bodySmall
+                                          ?.copyWith(color: Colors.grey[600]),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                    Text(
+                                      'Streak: ${habit.streak} days',
+                                      style: theme.textTheme.bodySmall
+                                          ?.copyWith(color: Colors.grey[600]),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 16),
+
+                        // Warning message
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.all(16),
+                          decoration: BoxDecoration(
+                            color: Colors.red.withValues(alpha: 0.05),
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(
+                              color: Colors.red.withValues(alpha: 0.2),
+                              width: 1,
+                            ),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  const Icon(
+                                    Icons.info_outline,
+                                    color: Colors.red,
+                                    size: 18,
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Text(
+                                      'Warning',
+                                      style: theme.textTheme.titleSmall
+                                          ?.copyWith(
+                                            fontWeight: FontWeight.bold,
+                                            color: Colors.red,
+                                          ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 8),
+                              Text(
+                                'All progress data, streak information, and completion history will be permanently lost.',
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  color: Colors.grey[700],
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 24),
+
+                    // Action buttons
+                    Row(
+                      children: [
+                        Expanded(
+                          child: OutlinedButton(
+                            onPressed: () => Navigator.of(context).pop(false),
+                            style: OutlinedButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(vertical: 16),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(16),
+                              ),
+                              side: BorderSide(
+                                color: Colors.grey.withValues(alpha: 0.3),
+                                width: 1,
+                              ),
+                            ),
+                            child: Text(
+                              'Cancel',
+                              style: theme.textTheme.titleMedium?.copyWith(
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 16),
+                        Expanded(
+                          child: ElevatedButton(
+                            onPressed: () => Navigator.of(context).pop(true),
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: Colors.red,
+                              foregroundColor: Colors.white,
+                              padding: const EdgeInsets.symmetric(vertical: 16),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(16),
+                              ),
+                              elevation: 0,
+                            ),
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                const Icon(Icons.delete_outline, size: 20),
+                                const SizedBox(width: 8),
+                                Text(
+                                  'Delete',
+                                  style: theme.textTheme.titleMedium?.copyWith(
+                                    fontWeight: FontWeight.bold,
+                                    color: Colors.white,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
           ),
-          actions: <Widget>[
-            TextButton(
-              child: const Text('Cancel'),
-              onPressed: () {
-                Navigator.of(context).pop(false);
-              },
-            ),
-            TextButton(
-              child: const Text('Delete', style: TextStyle(color: Colors.red)),
-              onPressed: () {
-                Navigator.of(context).pop(true);
-              },
-            ),
-          ],
         );
       },
     );
 
-    if (confirmDelete == true && widget.habitToEdit != null) {
+    if (confirmDelete == true && widget.habit != null) {
       if (!context.mounted) return;
-      ref
-          .read(habitNotifierProvider.notifier)
-          .deleteHabit(widget.habitToEdit!.id);
+      ref.read(habitNotifierProvider.notifier).deleteHabit(widget.habit!.id);
       Navigator.of(context).pop();
+
+      // Show success message
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Row(
+            children: [
+              const Icon(Icons.delete_outline, color: Colors.white, size: 20),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text('"${widget.habit!.name}" deleted successfully'),
+              ),
+            ],
+          ),
+          backgroundColor: Colors.red,
+          behavior: SnackBarBehavior.floating,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+          ),
+          duration: const Duration(seconds: 3),
+        ),
+      );
+    }
+  }
+
+  String _formatDate(DateTime date) {
+    final now = DateTime.now();
+    final difference = now.difference(date).inDays;
+
+    if (difference == 0) {
+      return 'today';
+    } else if (difference == 1) {
+      return 'yesterday';
+    } else if (difference < 7) {
+      return '$difference days ago';
+    } else if (difference < 30) {
+      final weeks = (difference / 7).floor();
+      return weeks == 1 ? '1 week ago' : '$weeks weeks ago';
+    } else if (difference < 365) {
+      final months = (difference / 30).floor();
+      return months == 1 ? '1 month ago' : '$months months ago';
+    } else {
+      final years = (difference / 365).floor();
+      return years == 1 ? '1 year ago' : '$years years ago';
     }
   }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final bool isDarkMode = theme.brightness == Brightness.dark;
+    final isEditing = widget.habit != null;
 
     return Scaffold(
-      appBar: AppBar(
-        title: Text(
-          widget.habitToEdit == null ? 'Create Habit' : 'Edit Habit',
-          style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold),
-        ),
-        actions: [
-          if (widget.habitToEdit != null)
-            IconButton(
-              icon: const Icon(Icons.delete_outline),
-              onPressed: _deleteHabit,
-              tooltip: 'Delete Habit',
-            ),
-          const SizedBox(width: 8),
-          Padding(
-            padding: const EdgeInsets.only(right: 16.0),
-            child: FilledButton.icon(
-              onPressed: _submitForm,
-              icon: const Icon(Icons.save_alt_rounded),
-              label: const Text('Save'),
-              style: FilledButton.styleFrom(
-                backgroundColor: Colors.teal,
-                foregroundColor: Colors.white,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-              ),
-            ),
-          ),
-        ],
-      ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(16.0),
-        child: Form(
-          key: _formKey,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              _buildCard(
-                theme: theme,
-                child: Column(
-                  children: [
-                    TextFormField(
-                      controller: _nameController,
-                      decoration: const InputDecoration(
-                        labelText: 'Habit Name',
-                        border: OutlineInputBorder(),
-                        prefixIcon: Icon(Icons.label_outline),
-                      ),
-                      validator: (value) {
-                        if (value == null || value.isEmpty) {
-                          return 'Please enter a habit name';
-                        }
-                        return null;
-                      },
-                    ),
-                    const SizedBox(height: 16),
-                    _buildIconPicker(theme),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 16),
-              _buildCard(
-                theme: theme,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('Goal & Schedule', style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)),
-                    const SizedBox(height: 12),
-                    DropdownButtonFormField<HabitType>(
-                      value: _selectedHabitType,
-                      decoration: const InputDecoration(
-                        labelText: 'Habit Type',
-                        border: OutlineInputBorder(),
-                      ),
-                      items: const [
-                        DropdownMenuItem(
-                          value: HabitType.daily,
-                          child: Text('Daily'),
-                        ),
-                        DropdownMenuItem(
-                          value: HabitType.specificDays,
-                          child: Text('Specific Days'),
-                        ),
-                        DropdownMenuItem(
-                          value: HabitType.numericCounter,
-                          child: Text('Numeric Counter'),
-                        ),
-                        DropdownMenuItem(
-                          value: HabitType.timedGoal,
-                          child: Text('Timed Goal'),
-                        ),
-                      ],
-                      onChanged: (HabitType? newValue) {
-                        if (newValue != null) {
-                          setState(() {
-                            _selectedHabitType = newValue;
-                          });
-                        }
-                      },
-                    ),
-                    const SizedBox(height: 16),
-                    AnimatedSize(
-                      duration: const Duration(milliseconds: 300),
-                      child: AnimatedSwitcher(
-                        duration: const Duration(milliseconds: 300),
-                        child: _buildHabitTypeFields(theme),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 16),
-              _buildCard(
-                theme: theme,
-                child: TextFormField(
-                  controller: _noteController,
-                  decoration: const InputDecoration(
-                    labelText: 'Note (Optional)',
-                    border: OutlineInputBorder(),
-                    prefixIcon: Icon(Icons.note_alt_outlined),
-                    hintText: 'Add any notes or thoughts here...',
-                  ),
-                  maxLines: 3,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildIconPicker(ThemeData theme) {
-    return InkWell(
-      onTap: _pickIcon,
-      borderRadius: BorderRadius.circular(12),
-      child: Container(
-        padding: const EdgeInsets.all(12),
+      body: Container(
         decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: theme.dividerColor),
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: AppColors.getBackgroundGradient(context),
+          ),
         ),
-        child: Row(
-          children: [
-            CircleAvatar(
-              radius: 24,
-              backgroundColor: Colors.teal.withOpacity(0.1),
-              child: Icon(_selectedIcon, color: Colors.teal, size: 28),
+        child: CustomScrollView(
+          slivers: [
+            // Unified header for both create and edit
+            SliverToBoxAdapter(
+              child: _buildHeader(theme, isDarkMode, isEditing),
             ),
-            const SizedBox(width: 16),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('Icon', style: theme.textTheme.titleMedium),
-                  Text('Tap to select an icon', style: theme.textTheme.bodySmall),
-                ],
+            // Form Content
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.all(20.0),
+                child: Form(
+                  key: _formKey,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      // Combined Basic Info and Goal Card
+                      _buildCombinedInfoCard(theme, isDarkMode),
+                      const SizedBox(height: 20),
+                      // Schedule Section
+                      _buildScheduleCard(theme, isDarkMode),
+                      const SizedBox(height: 100), // Space for floating button
+                    ],
+                  ),
+                ),
               ),
             ),
-            const Icon(Icons.chevron_right),
           ],
         ),
       ),
+      // Unified Floating Action Button
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: _submitForm,
+        icon: Icon(isEditing ? Icons.update : Icons.add),
+        label: Text(isEditing ? 'Update' : 'Create'),
+        backgroundColor: AppColors.darkBrown,
+        foregroundColor: Colors.white,
+      ),
     );
-  }
-
-  Widget _buildHabitTypeFields(ThemeData theme) {
-    switch (_selectedHabitType) {
-      case HabitType.specificDays:
-        return _buildSpecificDaysSelector(theme);
-      case HabitType.numericCounter:
-        return _buildNumericCounterFields();
-      case HabitType.timedGoal:
-        return _buildTimedGoalFields();
-      default:
-        return const SizedBox.shrink();
-    }
   }
 
   Widget _buildSpecificDaysSelector(ThemeData theme) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text('Select Days:', style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)),
+        Text(
+          'Select Days:',
+          style: theme.textTheme.titleMedium?.copyWith(
+            fontWeight: FontWeight.bold,
+          ),
+        ),
         const SizedBox(height: 8),
         Wrap(
           spacing: 8.0,
@@ -417,117 +647,468 @@ class _AddEditHabitScreenState extends ConsumerState<AddEditHabitScreen> {
             padding: const EdgeInsets.only(top: 8.0),
             child: Text(
               'Please select at least one day',
-              style: TextStyle(
-                color: theme.colorScheme.error,
-                fontSize: 12,
+              style: TextStyle(color: theme.colorScheme.error, fontSize: 12),
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _buildHeader(ThemeData theme, bool isDarkMode, bool isEditing) {
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 20, 20, 0),
+        child: Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(
+                color: AppColors.getSecondaryColor(
+                  context,
+                ).withValues(alpha: 0.1),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: IconButton(
+                icon: Icon(
+                  Icons.arrow_back,
+                  color: AppColors.darkBrown,
+                  size: 20,
+                ),
+                onPressed: () => Navigator.of(context).pop(),
               ),
             ),
-          ),
-      ],
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    isEditing ? 'Edit Habit' : 'Create New Habit',
+                    style: theme.textTheme.headlineMedium?.copyWith(
+                      fontWeight: FontWeight.bold,
+                      color: AppColors.darkBrown,
+                    ),
+                  ),
+                  Text(
+                    isEditing
+                        ? 'Update your habit details'
+                        : 'Build a positive routine',
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: AppColors.mediumBrown,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            if (isEditing) ...[
+              const SizedBox(width: 8),
+              IconButton(
+                icon: const Icon(Icons.delete_outline, color: Colors.red),
+                onPressed: _deleteHabit,
+                tooltip: 'Delete Habit',
+              ),
+            ],
+          ],
+        ),
+      ),
     );
   }
 
-  Widget _buildNumericCounterFields() {
-    return Column(
-      children: [
-        TextFormField(
-          controller: _targetQuantityController,
-          decoration: const InputDecoration(
-            labelText: 'Target Quantity',
-            border: OutlineInputBorder(),
-            helperText: 'e.g., 8 glasses, 10 pages',
-          ),
-          keyboardType: TextInputType.number,
-          inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-          validator: (value) {
-            if (value == null || value.isEmpty) {
-              return 'Please enter a target quantity';
-            }
-            if (double.tryParse(value) == null || double.parse(value) <= 0) {
-              return 'Please enter a valid number';
-            }
-            return null;
-          },
+  Widget _buildCombinedInfoCard(ThemeData theme, bool isDarkMode) {
+    return Container(
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: AppColors.cardSurface,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(
+          color: AppColors.warmOrange.withValues(alpha: 0.3),
+          width: 1,
         ),
-        const SizedBox(height: 16),
-        DropdownButtonFormField<String>(
-          value: _selectedUnit,
-          decoration: const InputDecoration(
-            labelText: 'Unit',
-            border: OutlineInputBorder(),
-          ),
-          items: _commonUnits.map((String unit) {
-            return DropdownMenuItem<String>(
-              value: unit,
-              child: Text(unit),
-            );
-          }).toList(),
-          onChanged: (String? newValue) {
-            setState(() {
-              _selectedUnit = newValue;
-              _showCustomUnitField = newValue == 'Other';
-            });
-          },
-          validator: (value) {
-            if (value == null || value.isEmpty) {
-              return 'Please select a unit';
-            }
-            return null;
-          },
-        ),
-        if (_showCustomUnitField) ...[
-          const SizedBox(height: 16),
-          TextFormField(
-            controller: _customUnitController,
-            decoration: const InputDecoration(
-              labelText: 'Custom Unit',
-              border: OutlineInputBorder(),
-              hintText: 'e.g., chapters, miles',
-            ),
-            validator: (value) {
-              if (_showCustomUnitField && (value == null || value.isEmpty)) {
-                return 'Please enter a custom unit';
-              }
-              return null;
-            },
+        boxShadow: [
+          BoxShadow(
+            color: AppColors.warmOrange.withValues(alpha: 0.1),
+            blurRadius: 10,
+            offset: const Offset(0, 4),
           ),
         ],
-      ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.person, color: AppColors.deepOrange, size: 20),
+              const SizedBox(width: 8),
+              Text(
+                'Habit Details',
+                style: theme.textTheme.titleMedium?.copyWith(
+                  fontWeight: FontWeight.bold,
+                  color: AppColors.darkBrown,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          // Name field with inline icon picker
+          Row(
+            children: [
+              // Icon picker button
+              GestureDetector(
+                onTap: _pickIcon,
+                child: Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: AppColors.warmOrange.withValues(alpha: 0.2),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: AppColors.warmOrange.withValues(alpha: 0.5),
+                    ),
+                  ),
+                  child: Icon(
+                    _selectedIcon,
+                    color: AppColors.deepOrange,
+                    size: 24,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 12),
+              // Name field
+              Expanded(
+                child: TextFormField(
+                  controller: _nameController,
+                  decoration: InputDecoration(
+                    labelText: 'Habit Name',
+                    hintText: 'e.g., Morning Meditation',
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    focusedBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: BorderSide(
+                        color: AppColors.getPrimaryColor(context),
+                        width: 2,
+                      ),
+                    ),
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 16,
+                    ),
+                  ),
+                  validator: (value) {
+                    if (value == null || value.isEmpty) {
+                      return 'Please enter a habit name';
+                    }
+                    return null;
+                  },
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 20),
+          // Goal Type Dropdown
+          DropdownButtonFormField<HabitType>(
+            initialValue: _selectedGoalType,
+            decoration: InputDecoration(
+              labelText: 'Goal Type',
+              prefixIcon: Icon(
+                Icons.track_changes,
+                color: AppColors.getSecondaryColor(context),
+              ),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
+              focusedBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+                borderSide: BorderSide(
+                  color: AppColors.getSecondaryColor(context),
+                  width: 2,
+                ),
+              ),
+            ),
+            items: const [
+              DropdownMenuItem(
+                value: HabitType.daily,
+                child: Text('📝 General Habit'),
+              ),
+              DropdownMenuItem(
+                value: HabitType.numericCounter,
+                child: Text('📊 Numeric Counter'),
+              ),
+              DropdownMenuItem(
+                value: HabitType.timedGoal,
+                child: Text('⏱️ Timed Goal'),
+              ),
+            ],
+            onChanged: (HabitType? newValue) {
+              if (newValue != null) {
+                setState(() {
+                  _selectedGoalType = newValue;
+                });
+              }
+            },
+          ),
+          const SizedBox(height: 16),
+          // Goal-specific fields
+          AnimatedSize(
+            duration: const Duration(milliseconds: 300),
+            child: _buildGoalFields(theme),
+          ),
+        ],
+      ),
     );
   }
 
-  Widget _buildTimedGoalFields() {
-    return TextFormField(
-      controller: _durationController,
-      decoration: const InputDecoration(
-        labelText: 'Duration (minutes)',
-        border: OutlineInputBorder(),
-        helperText: 'e.g., 30 minutes',
-      ),
-      keyboardType: TextInputType.number,
-      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-      validator: (value) {
-        if (value == null || value.isEmpty) {
-          return 'Please enter a duration';
-        }
-        if (int.tryParse(value) == null || int.parse(value) <= 0) {
-          return 'Please enter a valid duration';
-        }
-        return null;
-      },
-    );
+  Widget _buildGoalFields(ThemeData theme) {
+    switch (_selectedGoalType) {
+      case HabitType.numericCounter:
+        return Column(
+          children: [
+            const SizedBox(height: 16),
+            Row(
+              children: [
+                Expanded(
+                  flex: 2,
+                  child: TextFormField(
+                    controller: _targetQuantityController,
+                    decoration: InputDecoration(
+                      labelText: 'Target',
+                      hintText: '8',
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 16,
+                      ),
+                    ),
+                    keyboardType: TextInputType.number,
+                    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                    validator: (value) {
+                      if (value == null || value.isEmpty) {
+                        return 'Enter target';
+                      }
+                      return null;
+                    },
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  flex: 3,
+                  child: DropdownButtonFormField<String>(
+                    initialValue: _selectedUnit,
+                    decoration: InputDecoration(
+                      labelText: 'Unit',
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 16,
+                      ),
+                    ),
+                    items: _commonUnits.map((String unit) {
+                      return DropdownMenuItem<String>(
+                        value: unit,
+                        child: Text(unit),
+                      );
+                    }).toList(),
+                    onChanged: (String? newValue) {
+                      setState(() {
+                        _selectedUnit = newValue;
+                        _showCustomUnitField = newValue == 'Other';
+                      });
+                    },
+                    validator: (value) => value == null ? 'Select unit' : null,
+                  ),
+                ),
+              ],
+            ),
+            if (_showCustomUnitField) ...[
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: _customUnitController,
+                decoration: InputDecoration(
+                  labelText: 'Custom Unit',
+                  hintText: 'e.g., chapters, miles',
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+                validator: (value) {
+                  if (_showCustomUnitField &&
+                      (value == null || value.isEmpty)) {
+                    return 'Please enter a custom unit';
+                  }
+                  return null;
+                },
+              ),
+            ],
+          ],
+        );
+      case HabitType.timedGoal:
+        return Column(
+          children: [
+            const SizedBox(height: 16),
+            DurationInputWidget(
+              initialDurationInSeconds: _durationInSeconds,
+              onDurationChanged: (seconds) {
+                setState(() {
+                  _durationInSeconds = seconds;
+                });
+              },
+              minimumDurationInSeconds: 30, // Enforce 30-second minimum
+            ),
+          ],
+        );
+      default:
+        return const SizedBox.shrink();
+    }
   }
 
-  Widget _buildCard({required ThemeData theme, required Widget child}) {
-    return Card(
-      elevation: 0,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-        side: BorderSide(color: theme.dividerColor),
+  Widget _buildScheduleCard(ThemeData theme, bool isDarkMode) {
+    return Container(
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: AppColors.cardSurface,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(
+          color: AppColors.softYellow.withValues(alpha: 0.5),
+          width: 1,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: AppColors.softYellow.withValues(alpha: 0.2),
+            blurRadius: 10,
+            offset: const Offset(0, 4),
+          ),
+        ],
       ),
-      child: Padding(
-        padding: const EdgeInsets.all(16.0),
-        child: child,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.schedule, color: AppColors.deepOrange, size: 20),
+              const SizedBox(width: 8),
+              Text(
+                'Schedule',
+                style: theme.textTheme.titleMedium?.copyWith(
+                  fontWeight: FontWeight.bold,
+                  color: AppColors.darkBrown,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          // Schedule Toggle Buttons
+          Container(
+            width: double.infinity,
+            height: 50,
+            decoration: BoxDecoration(
+              color: isDarkMode ? Colors.grey.shade800 : Colors.grey.shade100,
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: GestureDetector(
+                    onTap: () {
+                      setState(() {
+                        _isSpecificDays = false;
+                      });
+                    },
+                    child: Container(
+                      margin: const EdgeInsets.all(4),
+                      decoration: BoxDecoration(
+                        color: !_isSpecificDays
+                            ? AppColors.softYellow
+                            : Colors.transparent,
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Center(
+                        child: Text(
+                          'Every Day',
+                          style: theme.textTheme.bodyMedium?.copyWith(
+                            color: !_isSpecificDays
+                                ? AppColors.darkBrown
+                                : AppColors.mediumBrown,
+                            fontWeight: !_isSpecificDays
+                                ? FontWeight.bold
+                                : FontWeight.normal,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                Expanded(
+                  child: GestureDetector(
+                    onTap: () {
+                      setState(() {
+                        _isSpecificDays = true;
+                      });
+                    },
+                    child: Container(
+                      margin: const EdgeInsets.all(4),
+                      decoration: BoxDecoration(
+                        color: _isSpecificDays
+                            ? AppColors.softYellow
+                            : Colors.transparent,
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Center(
+                        child: Text(
+                          'Specific Days',
+                          style: theme.textTheme.bodyMedium?.copyWith(
+                            color: _isSpecificDays
+                                ? AppColors.darkBrown
+                                : AppColors.mediumBrown,
+                            fontWeight: _isSpecificDays
+                                ? FontWeight.bold
+                                : FontWeight.normal,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+          // Schedule Content
+          AnimatedSize(
+            duration: const Duration(milliseconds: 300),
+            child: _isSpecificDays
+                ? _buildSpecificDaysSelector(theme)
+                : Container(
+                    padding: const EdgeInsets.all(16),
+                    decoration: BoxDecoration(
+                      color: AppColors.softYellow.withValues(alpha: 0.3),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.calendar_today,
+                          color: AppColors.deepOrange,
+                          size: 20,
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Text(
+                            'This habit will be tracked every day',
+                            style: theme.textTheme.bodyMedium?.copyWith(
+                              color: AppColors.darkBrown,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+          ),
+        ],
       ),
     );
   }

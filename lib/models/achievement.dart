@@ -4,6 +4,9 @@ enum AchievementType {
   streak,
   totalHabits,
   perfectWeek,
+  consistency,
+  dedication,
+  perseverance,
 }
 
 class Achievement {
