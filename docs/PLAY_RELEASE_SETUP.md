@@ -2,6 +2,13 @@
 
 Ye setup ek baar karna hai. Uske baad `release` branch mein merge karte hi GitHub app ka AAB banake Play Store ke closed testing mein bhej dega. Production pe aap Play Console se khud promote karoge.
 
+## Kaise chalta hai (rules)
+
+- `main` se ek `release` branch banti hai (Step 3). Saari releases isi branch se jaati hain.
+- Release sirf `release` branch pe push ya merge hone pe chalti hai. `main` ya kisi aur branch pe push karne se kuch release nahi hota.
+- Release karni ho to `main` (ya release wali PR) ko `release` mein merge karo. `release` pe seedha code mat likho.
+- Har release ke saath `distribution/whatsnew/whatsnew-en-US` badalna zaroori hai, warna run ruk jaata hai.
+
 ## Shuru karne se pehle
 
 - App Play Console mein bani ho aur **ek release haath se upload ho chuki ho**. GitHub naya app nahi bana sakta, na pehla upload kar sakta hai.
