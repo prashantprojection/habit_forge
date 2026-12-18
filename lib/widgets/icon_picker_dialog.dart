@@ -1,5 +1,5 @@
-
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:habit_forge/utils/app_icons.dart';
 
 class IconPickerDialog extends StatelessWidget {
   final IconData selectedIcon;
@@ -13,36 +13,8 @@ class IconPickerDialog extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // A selection of common icons. You can expand this list.
-    final List<IconData> availableIcons = [
-      Icons.star, Icons.favorite, Icons.local_fire_department,
-      Icons.book, Icons.fitness_center, Icons.self_improvement,
-      Icons.local_drink, Icons.event_note, Icons.run_circle,
-      Icons.work, Icons.school, Icons.shopping_bag,
-      Icons.music_note, Icons.camera_alt, Icons.brush,
-      Icons.code, Icons.lightbulb, Icons.directions_run,
-      Icons.directions_bike, Icons.directions_walk, Icons.fastfood,
-      Icons.local_cafe, Icons.local_dining, Icons.local_grocery_store,
-      Icons.local_hospital, Icons.local_pharmacy, Icons.local_gas_station,
-      Icons.local_laundry_service, Icons.local_car_wash, Icons.local_shipping,
-      Icons.local_taxi, Icons.local_florist, Icons.local_bar,
-      Icons.local_pizza, Icons.local_movies, Icons.local_play,
-      Icons.local_attraction, Icons.local_airport, Icons.local_atm,
-      Icons.local_convenience_store, Icons.local_post_office, Icons.local_printshop,
-      Icons.local_shipping, Icons.local_taxi, Icons.local_florist,
-      Icons.local_bar, Icons.local_pizza, Icons.local_movies,
-      Icons.local_play, Icons.local_attraction, Icons.local_airport,
-      Icons.local_atm, Icons.local_convenience_store, Icons.local_post_office,
-      Icons.local_printshop, Icons.local_shipping, Icons.local_taxi,
-      Icons.local_florist, Icons.local_bar, Icons.local_pizza,
-      Icons.local_movies, Icons.local_play, Icons.local_attraction,
-      Icons.local_airport, Icons.local_atm, Icons.local_convenience_store,
-      Icons.local_post_office, Icons.local_printshop, Icons.local_shipping,
-      Icons.local_taxi, Icons.local_florist, Icons.local_bar,
-      Icons.local_pizza, Icons.local_movies, Icons.local_play,
-      Icons.local_attraction, Icons.local_airport, Icons.local_atm,
-      Icons.local_convenience_store, Icons.local_post_office, Icons.local_printshop,
-    ];
+    // Picker icons live in AppIcons so saved habits can map back to them.
+    const List<IconData> availableIcons = AppIcons.habitPicker;
 
     return AlertDialog(
       title: const Text('Select an Icon'),

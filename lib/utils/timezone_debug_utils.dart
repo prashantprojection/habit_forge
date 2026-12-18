@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:timezone/timezone.dart' as tz;
 import 'package:timezone/data/latest.dart' as tzdata;
 import 'package:intl/intl.dart';
@@ -41,7 +41,6 @@ class TimezoneDebugUtils {
     print('   Device vs tz.UTC difference: ${deviceNow.toLocal().difference(tzUtc)}');
     print('');
     print('⏰ TIME FORMATTING TEST:');
-    final timeFormat = DateFormat('HH:mm:ss zzz');
     final dateFormat = DateFormat('yyyy-MM-dd HH:mm:ss zzz');
     print('   Device time formatted: ${dateFormat.format(deviceNow)}');
     print('   tz.local time formatted: ${dateFormat.format(tzNow)}');

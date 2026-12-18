@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:habit_forge/models/habit.dart';
@@ -348,10 +348,7 @@ class _AddEditHabitScreenState extends ConsumerState<AddEditHabitScreen> {
                           child: Row(
                             children: [
                               Icon(
-                                IconData(
-                                  habit.iconCodePoint,
-                                  fontFamily: habit.iconFontFamily,
-                                ),
+                                habit.icon,
                                 color: AppColors.getPrimaryColor(context),
                                 size: 24,
                               ),
@@ -504,7 +501,7 @@ class _AddEditHabitScreenState extends ConsumerState<AddEditHabitScreen> {
     );
 
     if (confirmDelete == true && widget.habit != null) {
-      if (!context.mounted) return;
+      if (!mounted) return;
       ref.read(habitNotifierProvider.notifier).deleteHabit(widget.habit!.id);
       Navigator.of(context).pop();
 

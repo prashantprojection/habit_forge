@@ -31,7 +31,7 @@ dependencies:
   flutter:
     sdk: flutter
 
-  google_fonts: ^6.3.0
+  google_fonts: ^9.0.0
   intl: ^0.20.2 # For date formatting
   share_plus: ^11.1.0 # For sharing
   flutter_local_notifications: ^19.4.1 # For reminders
@@ -49,6 +49,7 @@ dependencies:
   quick_actions: ^1.0.7
   showcaseview: ^4.0.1
   url_launcher: ^6.3.1
+  material_ui: ^1.11.0
 
 dev_dependencies:
   flutter_test:

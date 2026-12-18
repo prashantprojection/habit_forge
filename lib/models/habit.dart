@@ -1,4 +1,6 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:habit_forge/utils/app_icons.dart';
+
 enum HabitType { daily, specificDays, numericCounter, timedGoal }
 
 enum HabitCategory {
@@ -216,11 +218,7 @@ class Habit {
     );
   }
 
-  IconData get icon => IconData(
-        iconCodePoint,
-        fontFamily: iconFontFamily,
-        
-      );
+  IconData get icon => AppIcons.fromCodePoint(iconCodePoint);
 
   /// Gets the duration in seconds, with backward compatibility
   /// Returns durationInSeconds if available, otherwise converts durationInMinutes

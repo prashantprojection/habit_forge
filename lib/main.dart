@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:habit_forge/providers/storage_provider.dart';
 import 'package:habit_forge/screens/add_edit_habit_screen.dart';
@@ -35,6 +35,12 @@ class MyApp extends ConsumerWidget {
       darkTheme: AppTheme.darkTheme,
       themeMode: themeState.mode,
       debugShowCheckedModeBanner: false,
+      // Lets packages still on flutter/material.dart (showcaseview, fl_chart,
+      // heatmap calendar) read this app's theme and localizations.
+      // ignore: deprecated_member_use
+      builder: (context, child) => MaterialUiCompatibilityBridge(
+        child: child ?? const SizedBox.shrink(),
+      ),
       home: const _AppInitializer(),
     );
   }

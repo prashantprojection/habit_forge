@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:habit_forge/models/medication.dart';
@@ -100,7 +100,7 @@ class MedicationsGrid extends ConsumerWidget {
                   id: const Uuid().v4(),
                   name: nameController.text,
                   dosage: dosageController.text,
-                  colorValue: selectedColor.value,
+                  colorValue: selectedColor.toARGB32(),
                 );
                 ref
                     .read(medicationProvider.notifier)

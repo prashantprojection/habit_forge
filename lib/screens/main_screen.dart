@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:habit_forge/providers/storage_provider.dart';
 import 'package:habit_forge/providers/time_theme_provider.dart';
@@ -47,7 +47,7 @@ class _MainScreenState extends ConsumerState<MainScreen> {
   @override
   Widget build(BuildContext context) {
     // Watch the selected time theme (watch state to trigger rebuilds)
-    final timeTheme = ref.watch(timeThemeProvider);
+    ref.watch(timeThemeProvider);
     final timeThemeNotifier = ref.read(timeThemeProvider.notifier);
     final backgroundImage = timeThemeNotifier.getBackgroundImage();
 
@@ -83,9 +83,9 @@ class _MainScreenState extends ConsumerState<MainScreen> {
                     begin: Alignment.topCenter,
                     end: Alignment.bottomCenter,
                     colors: [
-                      Colors.white.withOpacity(0.3),
-                      Colors.white.withOpacity(0.5),
-                      Colors.white.withOpacity(0.7),
+                      Colors.white.withValues(alpha: 0.3),
+                      Colors.white.withValues(alpha: 0.5),
+                      Colors.white.withValues(alpha: 0.7),
                     ],
                   ),
                 ),
