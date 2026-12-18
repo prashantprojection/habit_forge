@@ -67,7 +67,25 @@ gh secret list
 ```
 List mein ye 5 naam dikhne chahiye. versionCode workflow Play se khud padhta hai, uske liye kuch set nahi karna.
 
+| Secret | Kya hai |
+|---|---|
+| `ANDROID_KEYSTORE_BASE64` | Upload keystore (`.jks`) file, base64 mein |
+| `ANDROID_KEYSTORE_PASSWORD` | Keystore ka store password |
+| `ANDROID_KEY_ALIAS` | Keystore ke andar key ka naam |
+| `ANDROID_KEY_PASSWORD` | Key password |
+| `PLAY_SERVICE_ACCOUNT_JSON` | Step 1 wali service account JSON file ka poora content |
+
+Local `android/key.properties` mein ye values pehle se hon to wahin se le sakte ho.
+
 ## Step 6: Test run (draft, kisi user tak nahi jaayega)
+
+Variables batate hain ki release kab aur kahan jaaye:
+
+| Variable | Kya karta hai | Test ke liye | Asli |
+|---|---|---|---|
+| `RELEASE_BRANCH` | Is branch pe push/merge hone pe hi release chalti hai. Set na ho to kabhi nahi chalti | `release` | `release` |
+| `PLAY_TRACK` | Play ka kaunsa track: `internal`, `alpha` (closed testing), `beta` (open testing), `production` | `internal` | `alpha` |
+| `PLAY_RELEASE_STATUS` | `draft` = Console mein ruki rahegi, aap dekh ke bhejoge. `completed` = seedha track pe live | `draft` | `completed` |
 
 1. Test settings daalo:
    ```powershell
@@ -90,3 +108,16 @@ gh variable set PLAY_RELEASE_STATUS --body completed
 ```
 
 Setup poora. Ab `release` mein har merge closed testing mein nayi release bhejega.
+
+## Check: sab set hai ya nahi
+
+```powershell
+gh secret list
+gh variable list
+git ls-remote --heads origin release
+```
+
+- `gh secret list` mein Step 5 ke 5 secrets hone chahiye. Koi missing ho to Step 5 ki wahi line chalao.
+- `gh variable list` mein `RELEASE_BRANCH`, `PLAY_TRACK`, `PLAY_RELEASE_STATUS` hone chahiye. Missing ho to Step 6/7 wali `gh variable set` line chalao.
+- Teesri command `release` branch dikhaye. Kuch na dikhe to Step 3.3 chalao.
+- GitHub secrets ki value wapas nahi dikhti. Galat daali ho to wahi command dobara chalao, purani value badal jaayegi.
