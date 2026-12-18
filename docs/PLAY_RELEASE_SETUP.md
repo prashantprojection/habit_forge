@@ -41,7 +41,7 @@ Permission lagne mein kabhi kabhi kuch ghante lagte hain.
    git push origin origin/main:refs/heads/release
    ```
 
-Abhi koi release nahi chalegi, kyunki `RELEASE_BRANCH` set nahi hai.
+Jab tak `RELEASE_BRANCH` variable set nahi hota (Step 5), koi release nahi chalti.
 
 ## Step 4: Upload keystore
 
@@ -53,61 +53,20 @@ keytool -list -v -keystore "C:\path\upload-keystore.jks" -alias upload
 ```
 Isme aaya SHA-1, Play Console mein app ke **Test and release > App integrity > App signing** pe **Upload key certificate** wale SHA-1 se same hona chahiye. Alag hai to galat keystore hai.
 
-## Step 5: GitHub secrets
+## Step 5: GitHub secrets aur variable
 
-Path apni files ke do. Jin commands mein value nahi di, wahan `gh` value poochega (type karte waqt dikhegi nahi).
+Ye 6 cheezein GitHub pe honi chahiye. Path apni files ke do. Jin commands mein value nahi di, wahan `gh` value poochega (type karte waqt dikhegi nahi). Local `android/key.properties` mein ye values pehle se hon to wahin se le sakte ho.
 
-```powershell
-[Convert]::ToBase64String([IO.File]::ReadAllBytes("C:\path\upload-keystore.jks")) | gh secret set ANDROID_KEYSTORE_BASE64
-gh secret set ANDROID_KEYSTORE_PASSWORD
-gh secret set ANDROID_KEY_ALIAS
-gh secret set ANDROID_KEY_PASSWORD
-Get-Content -Raw "C:\path\service-account.json" | gh secret set PLAY_SERVICE_ACCOUNT_JSON
-gh secret list
-```
-List mein ye 5 naam dikhne chahiye. versionCode workflow Play se khud padhta hai, uske liye kuch set nahi karna.
+| Naam | Kya hai | Kaise set karo |
+|---|---|---|
+| `ANDROID_KEYSTORE_BASE64` (secret) | Upload keystore (`.jks`), base64 mein | `[Convert]::ToBase64String([IO.File]::ReadAllBytes("C:\path\upload-keystore.jks")) \| gh secret set ANDROID_KEYSTORE_BASE64` |
+| `ANDROID_KEYSTORE_PASSWORD` (secret) | Store password | `gh secret set ANDROID_KEYSTORE_PASSWORD` |
+| `ANDROID_KEY_ALIAS` (secret) | Keystore mein key ka naam | `gh secret set ANDROID_KEY_ALIAS` |
+| `ANDROID_KEY_PASSWORD` (secret) | Key password | `gh secret set ANDROID_KEY_PASSWORD` |
+| `PLAY_SERVICE_ACCOUNT_JSON` (secret) | Step 1 wali JSON file ka poora content | `Get-Content -Raw "C:\path\service-account.json" \| gh secret set PLAY_SERVICE_ACCOUNT_JSON` |
+| `RELEASE_BRANCH` (variable) | Is branch pe merge hote hi release chalti hai | `gh variable set RELEASE_BRANCH --body release` |
 
-| Secret | Kya hai |
-|---|---|
-| `ANDROID_KEYSTORE_BASE64` | Upload keystore (`.jks`) file, base64 mein |
-| `ANDROID_KEYSTORE_PASSWORD` | Keystore ka store password |
-| `ANDROID_KEY_ALIAS` | Keystore ke andar key ka naam |
-| `ANDROID_KEY_PASSWORD` | Key password |
-| `PLAY_SERVICE_ACCOUNT_JSON` | Step 1 wali service account JSON file ka poora content |
-
-Local `android/key.properties` mein ye values pehle se hon to wahin se le sakte ho.
-
-## Step 6: Test run (draft, kisi user tak nahi jaayega)
-
-Variables batate hain ki release kab aur kahan jaaye:
-
-| Variable | Kya karta hai | Test ke liye | Asli |
-|---|---|---|---|
-| `RELEASE_BRANCH` | Is branch pe push/merge hone pe hi release chalti hai. Set na ho to kabhi nahi chalti | `release` | `release` |
-| `PLAY_TRACK` | Play ka kaunsa track: `internal`, `alpha` (closed testing), `beta` (open testing), `production` | `internal` | `alpha` |
-| `PLAY_RELEASE_STATUS` | `draft` = Console mein ruki rahegi, aap dekh ke bhejoge. `completed` = seedha track pe live | `draft` | `completed` |
-
-1. Test settings daalo:
-   ```powershell
-   gh variable set PLAY_TRACK --body internal
-   gh variable set PLAY_RELEASE_STATUS --body draft
-   gh variable set RELEASE_BRANCH --body release
-   ```
-2. Run chalao aur dekho (pehli baar 15 se 25 minute):
-   ```powershell
-   gh workflow run "Flutter Play Release" --ref release
-   gh run watch
-   ```
-3. Play Console mein **Test and release > Testing > Internal testing** kholo. Wahan ek draft release dikhni chahiye. Dekh ke draft delete kar do.
-
-## Step 7: Asli setup
-
-```powershell
-gh variable set PLAY_TRACK --body alpha
-gh variable set PLAY_RELEASE_STATUS --body completed
-```
-
-Setup poora. Ab `release` mein har merge closed testing mein nayi release bhejega.
+Release Play ke **closed testing** track pe seedha live jaati hai. versionCode workflow Play se khud padhta hai.
 
 ## Check: sab set hai ya nahi
 
@@ -117,7 +76,8 @@ gh variable list
 git ls-remote --heads origin release
 ```
 
-- `gh secret list` mein Step 5 ke 5 secrets hone chahiye. Koi missing ho to Step 5 ki wahi line chalao.
-- `gh variable list` mein `RELEASE_BRANCH`, `PLAY_TRACK`, `PLAY_RELEASE_STATUS` hone chahiye. Missing ho to Step 6/7 wali `gh variable set` line chalao.
+- `gh secret list` mein upar ke 5 secrets, aur `gh variable list` mein `RELEASE_BRANCH` hona chahiye.
 - Teesri command `release` branch dikhaye. Kuch na dikhe to Step 3.3 chalao.
-- GitHub secrets ki value wapas nahi dikhti. Galat daali ho to wahi command dobara chalao, purani value badal jaayegi.
+- Jo missing ho, upar table ki wahi command chalao. Secret ki value GitHub wapas nahi dikhata; galat daali ho to wahi command dobara chalao.
+
+Sab set hai to setup poora. Ab `release` mein har merge Play Store pe nayi release bhejega.
