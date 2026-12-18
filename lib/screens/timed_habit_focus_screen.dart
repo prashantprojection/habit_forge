@@ -1,8 +1,9 @@
 import 'dart:async';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:habit_forge/models/habit.dart';
 import 'package:habit_forge/providers/habit_provider.dart';
+import 'package:habit_forge/utils/app_colors.dart';
 
 class TimedHabitFocusScreen extends ConsumerStatefulWidget {
   final Habit habit;
@@ -124,44 +125,63 @@ class _TimedHabitFocusScreenState extends ConsumerState<TimedHabitFocusScreen> {
         }
       },
       child: Scaffold(
-        backgroundColor: Colors.black,
-        appBar: AppBar(
-          backgroundColor: Colors.transparent,
-          elevation: 0,
-          leading: IconButton(
-            icon: const Icon(Icons.close, color: Colors.white),
-            onPressed: _saveProgressAndExit,
+        body: Container(
+          decoration: BoxDecoration(
+            gradient: RadialGradient(
+              center: Alignment.center,
+              radius: 1.5,
+              colors: [
+                AppColors.darkBrown,
+                Color(0xFF3E2723), // Darker brown
+                AppColors.darkBrown,
+              ],
+              stops: [0.0, 0.6, 1.0],
+            ),
           ),
-        ),
-        body: SafeArea(
-          child: GestureDetector(
-            onTap: _toggleTimer,
-            behavior: HitTestBehavior.opaque,
-            child: SizedBox.expand(
-              child: Center(
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Text(
-                      _formatTime(_remainingSeconds),
-                      style: const TextStyle(
-                        fontSize: 80,
-                        fontWeight: FontWeight.bold,
-                        color: Colors.white,
-                        fontFeatures: [FontFeature.tabularFigures()],
+          child: SafeArea(
+            child: Column(
+              children: [
+                AppBar(
+                  backgroundColor: Colors.transparent,
+                  elevation: 0,
+                  leading: IconButton(
+                    icon: const Icon(Icons.close, color: Colors.white),
+                    onPressed: _saveProgressAndExit,
+                  ),
+                ),
+                Expanded(
+                  child: GestureDetector(
+                    onTap: _toggleTimer,
+                    behavior: HitTestBehavior.opaque,
+                    child: SizedBox.expand(
+                      child: Center(
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Text(
+                              _formatTime(_remainingSeconds),
+                              style: const TextStyle(
+                                fontSize: 80,
+                                fontWeight: FontWeight.bold,
+                                color: Colors.white,
+                                fontFeatures: [FontFeature.tabularFigures()],
+                              ),
+                            ),
+                            const SizedBox(height: 20),
+                            Icon(
+                              _isRunning
+                                  ? Icons.pause_circle_filled
+                                  : Icons.play_circle_filled,
+                              color: Colors.white54,
+                              size: 60,
+                            ),
+                          ],
+                        ),
                       ),
                     ),
-                    const SizedBox(height: 20),
-                    Icon(
-                      _isRunning
-                          ? Icons.pause_circle_filled
-                          : Icons.play_circle_filled,
-                      color: Colors.white54,
-                      size: 60,
-                    ),
-                  ],
+                  ),
                 ),
-              ),
+              ],
             ),
           ),
         ),

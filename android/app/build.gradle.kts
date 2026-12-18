@@ -14,25 +14,22 @@ if (keyPropertiesFile.exists()) {
 
 plugins {
     id("com.android.application")
-    id("kotlin-android")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
 }
 
 android {
     namespace = "com.wingsandwallets.habitforge"
-    compileSdk = flutter.compileSdkVersion
-    ndkVersion = "27.0.12077973"
+    // home_widget's glance-appwidget needs compileSdk 37+ (targetSdk is unchanged)
+    compileSdk = maxOf(flutter.compileSdkVersion, 37)
+    // Required by flutter_local_notifications, home_widget, share_plus and other plugins
+    ndkVersion = "28.2.13676358"
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_11
         targetCompatibility = JavaVersion.VERSION_11
         // Flag to enable support for the new language APIs
         isCoreLibraryDesugaringEnabled = true
-    }
-
-    kotlinOptions {
-        jvmTarget = JavaVersion.VERSION_11.toString()
     }
 
     defaultConfig {
@@ -79,6 +76,12 @@ android {
             )
             signingConfig = signingConfigs.getByName("release") // This line is crucial
         }
+    }
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_11
     }
 }
 

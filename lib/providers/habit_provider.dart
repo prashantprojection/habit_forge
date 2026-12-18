@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:habit_forge/models/habit.dart';
 import 'package:uuid/uuid.dart';
@@ -6,6 +6,7 @@ import 'package:habit_forge/services/local_storage_service.dart';
 import 'package:habit_forge/providers/storage_provider.dart';
 import 'package:habit_forge/services/notification_service.dart';
 import 'package:habit_forge/services/home_widget_service.dart'; // Import HomeWidgetService
+import 'package:habit_forge/utils/timezone_utils.dart';
 
 // Provider for NotificationService
 final notificationServiceProvider = Provider((ref) => NotificationService(ref));
@@ -70,48 +71,62 @@ class HabitNotifier extends StateNotifier<HabitState> {
       final prePopulatedHabits = [
         Habit(
           id: uuid.v4(),
-          name: 'Plan your day',
+          name: 'Plan Your Day',
           iconCodePoint: Icons.calendar_today_rounded.codePoint,
           iconFontFamily: Icons.calendar_today_rounded.fontFamily,
           creationDate: DateTime.now(),
           type: HabitType.daily,
+          category: HabitCategory.productivity,
         ),
         Habit(
           id: uuid.v4(),
-          name: 'Drink 8 Glasses of Water',
+          name: 'Drink Water',
           iconCodePoint: Icons.local_drink_rounded.codePoint,
           iconFontFamily: Icons.local_drink_rounded.fontFamily,
           creationDate: DateTime.now(),
           type: HabitType.numericCounter,
+          category: HabitCategory.health,
           targetQuantity: 8.0,
           unit: 'glasses',
         ),
         Habit(
           id: uuid.v4(),
-          name: 'Read for 30 Minutes',
+          name: 'Read Book/Article',
           iconCodePoint: Icons.book_rounded.codePoint,
           iconFontFamily: Icons.book_rounded.fontFamily,
           creationDate: DateTime.now(),
           type: HabitType.timedGoal,
+          category: HabitCategory.learning,
           durationInMinutes: 30,
         ),
         Habit(
           id: uuid.v4(),
-          name: 'Exercise for 20 Minutes',
+          name: 'Exercise',
           iconCodePoint: Icons.fitness_center_rounded.codePoint,
           iconFontFamily: Icons.fitness_center_rounded.fontFamily,
           creationDate: DateTime.now(),
           type: HabitType.timedGoal,
-          durationInMinutes: 20,
+          category: HabitCategory.fitness,
+          durationInMinutes: 30,
         ),
         Habit(
           id: uuid.v4(),
-          name: 'Meditate for 10 Minutes',
+          name: 'Meditation',
           iconCodePoint: Icons.self_improvement_rounded.codePoint,
           iconFontFamily: Icons.self_improvement_rounded.fontFamily,
           creationDate: DateTime.now(),
           type: HabitType.timedGoal,
-          durationInMinutes: 10,
+          category: HabitCategory.mindfulness,
+          durationInMinutes: 15,
+        ),
+        Habit(
+          id: uuid.v4(),
+          name: 'Clean & Organize',
+          iconCodePoint: Icons.cleaning_services_rounded.codePoint,
+          iconFontFamily: Icons.cleaning_services_rounded.fontFamily,
+          creationDate: DateTime.now(),
+          type: HabitType.daily,
+          category: HabitCategory.personal,
         ),
       ];
       state = state.copyWith(habits: prePopulatedHabits);
@@ -131,15 +146,9 @@ class HabitNotifier extends StateNotifier<HabitState> {
   }
 
   void _updateTodaysCompletions() {
-    final today = DateTime.now();
     final updatedCompletions = <String>{};
     for (var habit in state.habits) {
-      if (habit.completedDates.any(
-        (date) =>
-            date.year == today.year &&
-            date.month == today.month &&
-            date.day == today.day,
-      )) {
+      if (habit.completedDates.any((date) => TimezoneUtils.isToday(date))) {
         updatedCompletions.add(habit.id);
       }
     }
@@ -147,8 +156,7 @@ class HabitNotifier extends StateNotifier<HabitState> {
   }
 
   void _updateCounts() {
-    final today = DateTime.now();
-    final todayWeekday = today.weekday; // Monday is 1, Sunday is 7
+    final todayWeekday = TimezoneUtils.getCurrentWeekday(); // Monday is 1, Sunday is 7
 
     final habitsForToday = state.habits.where((habit) {
       switch (habit.type) {
@@ -193,45 +201,24 @@ class HabitNotifier extends StateNotifier<HabitState> {
 
           if (habit.targetQuantity != null &&
               currentProgress >= habit.targetQuantity!) {
-            final today = DateTime.now();
-            if (!updatedCompletedDates.any(
-              (date) =>
-                  date.year == today.year &&
-                  date.month == today.month &&
-                  date.day == today.day,
-            )) {
+            final today = TimezoneUtils.getCurrentDateTime();
+            if (!updatedCompletedDates.any((date) => TimezoneUtils.isToday(date))) {
               updatedCompletedDates.add(today);
             }
           } else {
-            final today = DateTime.now();
-            updatedCompletedDates.removeWhere(
-              (date) =>
-                  date.year == today.year &&
-                  date.month == today.month &&
-                  date.day == today.day,
-            );
+            updatedCompletedDates.removeWhere((date) => TimezoneUtils.isToday(date));
           }
           newProgress =
               currentProgress; // Update newProgress to the clamped value
         } else if (habit.type == HabitType.timedGoal) {
-          if (newProgress >= (habit.durationInMinutes! * 60)) {
-            final today = DateTime.now();
-            if (!updatedCompletedDates.any(
-              (date) =>
-                  date.year == today.year &&
-                  date.month == today.month &&
-                  date.day == today.day,
-            )) {
+          final requiredSeconds = habit.effectiveDurationInSeconds ?? 0;
+          if (requiredSeconds > 0 && newProgress >= requiredSeconds) {
+            final today = TimezoneUtils.getCurrentDateTime();
+            if (!updatedCompletedDates.any((date) => TimezoneUtils.isToday(date))) {
               updatedCompletedDates.add(today);
             }
           } else {
-            final today = DateTime.now();
-            updatedCompletedDates.removeWhere(
-              (date) =>
-                  date.year == today.year &&
-                  date.month == today.month &&
-                  date.day == today.day,
-            );
+            updatedCompletedDates.removeWhere((date) => TimezoneUtils.isToday(date));
           }
         }
 
@@ -271,24 +258,34 @@ class HabitNotifier extends StateNotifier<HabitState> {
     String name,
     IconData icon,
     HabitType type, {
+    HabitCategory? category,
     List<DayOfWeek>? frequency,
     double? targetQuantity,
     String? unit,
     int? durationInMinutes,
-    String? note,
+    int? durationInSeconds,
   }) async {
+    // Validate timed goals have minimum duration (local validation)
+    if (type == HabitType.timedGoal) {
+      final effectiveDuration = durationInSeconds ?? (durationInMinutes != null ? durationInMinutes * 60 : 0);
+      if (effectiveDuration < 30) {
+        throw ArgumentError('Timed goals must have a minimum duration of 30 seconds');
+      }
+    }
+    
     final newHabit = Habit(
       id: uuid.v4(),
       name: name,
       iconCodePoint: icon.codePoint,
       iconFontFamily: icon.fontFamily,
-      creationDate: DateTime.now(),
+      creationDate: TimezoneUtils.getCurrentDateTime(),
       type: type,
+      category: category ?? HabitCategory.other,
       frequency: frequency ?? [], // Provide an empty list if frequency is null
       targetQuantity: targetQuantity,
       unit: unit,
       durationInMinutes: durationInMinutes,
-      note: note,
+      durationInSeconds: durationInSeconds,
     );
     state = state.copyWith(habits: [...state.habits, newHabit]);
     await _saveHabits();
@@ -315,25 +312,15 @@ class HabitNotifier extends StateNotifier<HabitState> {
           return habit; // Return the habit unchanged
         }
 
-        final today = DateTime.now();
+        final today = TimezoneUtils.getCurrentDateTime();
         final updatedCompletedDates = List<DateTime>.from(habit.completedDates);
 
         if (isCompleted) {
           // Mark as incomplete: remove today's date
-          updatedCompletedDates.removeWhere(
-            (date) =>
-                date.year == today.year &&
-                date.month == today.month &&
-                date.day == today.day,
-          );
+          updatedCompletedDates.removeWhere((date) => TimezoneUtils.isToday(date));
         } else {
           // Mark as complete: add today's date
-          if (!updatedCompletedDates.any(
-            (date) =>
-                date.year == today.year &&
-                date.month == today.month &&
-                date.day == today.day,
-          )) {
+          if (!updatedCompletedDates.any((date) => TimezoneUtils.isToday(date))) {
             updatedCompletedDates.add(today);
           }
         }
@@ -369,24 +356,21 @@ class HabitNotifier extends StateNotifier<HabitState> {
       final currentDate = sortedDates[i];
       if (lastDate == null) {
         // First date, check if it's today or yesterday
-        if (isSameDay(currentDate, DateTime.now())) {
+        if (TimezoneUtils.isToday(currentDate)) {
           currentStreak = 1;
-        } else if (isSameDay(
-          currentDate,
-          DateTime.now().subtract(const Duration(days: 1)),
-        )) {
+        } else if (TimezoneUtils.isYesterday(currentDate)) {
           currentStreak = 1;
         } else {
           break; // Not today or yesterday, streak broken
         }
       } else {
         // Check if the current date is exactly one day before the last date
-        if (isSameDay(
-          currentDate,
+        final expectedDate = TimezoneUtils.normalizeToStartOfDay(
           lastDate.subtract(const Duration(days: 1)),
-        )) {
+        );
+        if (TimezoneUtils.isSameDay(currentDate, expectedDate)) {
           currentStreak++;
-        } else if (!isSameDay(currentDate, lastDate)) {
+        } else if (!TimezoneUtils.isSameDay(currentDate, lastDate)) {
           // If it's not the same day and not the previous day, streak is broken
           break;
         }
@@ -397,9 +381,7 @@ class HabitNotifier extends StateNotifier<HabitState> {
   }
 
   bool isSameDay(DateTime date1, DateTime date2) {
-    return date1.year == date2.year &&
-        date1.month == date2.month &&
-        date1.day == date2.day;
+    return TimezoneUtils.isSameDay(date1, date2);
   }
 
   Future<void> editHabit(
@@ -407,12 +389,21 @@ class HabitNotifier extends StateNotifier<HabitState> {
     String newName,
     IconData newIcon,
     HabitType newType, {
+    HabitCategory? newCategory,
     List<DayOfWeek>? newFrequency,
     double? newTargetQuantity,
     String? newUnit,
     int? newDurationInMinutes,
-    String? newNote,
+    int? newDurationInSeconds,
   }) async {
+    // Validate timed goals have minimum duration (local validation)
+    if (newType == HabitType.timedGoal) {
+      final effectiveDuration = newDurationInSeconds ?? (newDurationInMinutes != null ? newDurationInMinutes * 60 : 0);
+      if (effectiveDuration < 30) {
+        throw ArgumentError('Timed goals must have a minimum duration of 30 seconds');
+      }
+    }
+    
     final updatedHabits = state.habits.map((habit) {
       if (habit.id == habitId) {
         return habit.copyWith(
@@ -420,11 +411,13 @@ class HabitNotifier extends StateNotifier<HabitState> {
           iconCodePoint: newIcon.codePoint,
           iconFontFamily: newIcon.fontFamily,
           type: newType,
+          category: newCategory,
           frequency: newFrequency,
           targetQuantity: newTargetQuantity,
           unit: newUnit,
           durationInMinutes: newDurationInMinutes,
-          note: newNote,
+          durationInSeconds: newDurationInSeconds,
+          updatedAt: TimezoneUtils.getCurrentDateTime(),
         );
       }
       return habit;
@@ -435,6 +428,55 @@ class HabitNotifier extends StateNotifier<HabitState> {
     await _homeWidgetService.updateHomeWidget(
       state.habits,
     ); // Update home widget
+  }
+
+  Future<bool> updateHabitNotificationSettings(
+    String habitId, 
+    bool enabled, 
+    TimeOfDay? notificationTime,
+  ) async {
+    // If trying to enable notifications, check permissions first
+    if (enabled) {
+      final hasPermissions = await _notificationService.checkAndRequestNotificationPermissions();
+      
+      if (!hasPermissions) {
+        print('❌ Cannot enable notifications: User denied permissions for habit: $habitId');
+        // Keep notification disabled if permissions were denied
+        return false;
+      }
+      
+      print('✅ Notification permissions granted, enabling notifications for habit: $habitId');
+    }
+    
+    final updatedHabits = state.habits.map((habit) {
+      if (habit.id == habitId) {
+        return habit.copyWith(
+          notificationEnabled: enabled,
+          notificationTime: notificationTime,
+        );
+      }
+      return habit;
+    }).toList();
+    
+    state = state.copyWith(habits: updatedHabits);
+    await _saveHabits();
+    
+    // Handle notification scheduling/canceling
+    final habit = updatedHabits.firstWhere((h) => h.id == habitId);
+    if (enabled && notificationTime != null) {
+      // Schedule alarm-like notification for better background reliability
+      await _notificationService.scheduleAlarmLikeNotification(
+        habitId: habitId,
+        habitName: habit.name,
+        notificationTime: notificationTime,
+      );
+    } else {
+      // Cancel notification
+      await _notificationService.cancelHabitNotification(habitId);
+    }
+    
+    await _homeWidgetService.updateHomeWidget(state.habits);
+    return true;
   }
 
   Future<void> deleteHabit(String habitId) async {

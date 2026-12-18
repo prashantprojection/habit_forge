@@ -1,0 +1,254 @@
+# Flutter -> Google Play release template. The same file works unchanged in any Flutter repo;
+# per-repo settings live in GitHub repository variables, never in this file.
+#
+# It runs ONLY on a push (merge) to the branch named in the RELEASE_BRANCH variable.
+# If RELEASE_BRANCH is not set, it never releases. Pushes to other branches show as "skipped".
+# Flow: secrets + release notes check -> analyze + test (skipped if the repo has no tests)
+#       -> build release AAB
+#       -> verify release signing -> upload AAB + release notes to Play.
+# versionCode is read from Play (highest uploaded + 1), so it never needs setting by hand.
+# The pubspec "+N" build number is ignored; versionName comes from the pubspec "version:".
+# Nothing is kept on GitHub: no APK/AAB artifacts; key files exist only on the throwaway runner.
+#
+# Repository secrets (Settings > Secrets and variables > Actions > Secrets):
+#   ANDROID_KEYSTORE_BASE64    upload keystore (.jks), base64-encoded
+#   ANDROID_KEYSTORE_PASSWORD  keystore (store) password
+#   ANDROID_KEY_ALIAS          key alias inside the keystore
+#   ANDROID_KEY_PASSWORD       key password
+#   PLAY_SERVICE_ACCOUNT_JSON  Google Play service-account JSON key (full file contents)
+#
+# Repository variables (same page > Variables):
+#   RELEASE_BRANCH       required. The final branch that releases, e.g. release.
+#   PLAY_TRACK           alpha (default, = Closed testing), internal, beta (= Open testing),
+#                        production, or a custom closed-track name.
+#   PLAY_RELEASE_STATUS  completed (default, goes live on the track) or draft (review in Console first).
+#   PLAY_PACKAGE_NAME    optional. Default: applicationId read from android/app/build.gradle(.kts).
+#   FLUTTER_VERSION      optional. Default: 3.50.0.
+#
+# Release notes ("What's new" on Play): distribution/whatsnew/whatsnew-<locale>, e.g. whatsnew-en-US.
+# Edit them in the same PR as the code. A push to RELEASE_BRANCH stops if they did not change,
+# still contain TODO, are empty, or exceed 500 characters. A manual "Run workflow" (a retry)
+# skips the "did not change" rule. Repos without that folder release with no notes.
+#
+# Project requirement: android/app/build.gradle(.kts) must sign release builds from
+# android/key.properties (storeFile, storePassword, keyAlias, keyPassword), the standard
+# Flutter setup. This workflow writes that file from the secrets above. If the project
+# still signs release with the debug key, the "Check release signing" step stops the upload.
+name: Flutter Play Release
+
+on:
+  push:
+    branches: ['**'] # branches only (tags never release); the job filters by RELEASE_BRANCH
+  workflow_dispatch: # manual re-run; still releases only when run on RELEASE_BRANCH
+
+concurrency:
+  group: play-release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    if: vars.RELEASE_BRANCH != '' && github.ref_name == vars.RELEASE_BRANCH
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: play-store
+    env:
+      AAB_PATH: build/app/outputs/bundle/release/app-release.aab
+      NOTES_DIR: distribution/whatsnew
+    steps:
+      - uses: actions/checkout@v6
+
+      # The only step that reads secrets. It fails fast if any is missing, then writes the
+      # keystore, key.properties and the Play key file used by the rest of the job.
+      - name: Write signing and Play key files from secrets
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PW: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PW: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          PLAY_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+        run: |
+          missing=0
+          for name in KEYSTORE STORE_PW ALIAS KEY_PW PLAY_JSON; do
+            if [ -z "${!name}" ]; then echo "::error::Secret for $name is not set"; missing=1; fi
+          done
+          [ "$missing" -eq 0 ] || exit 1
+          echo "$KEYSTORE" | base64 --decode > android/app/upload-keystore.jks
+          {
+            echo "storeFile=upload-keystore.jks"
+            echo "storePassword=$STORE_PW"
+            echo "keyAlias=$ALIAS"
+            echo "keyPassword=$KEY_PW"
+          } > android/key.properties
+          printf '%s' "$PLAY_JSON" > "$RUNNER_TEMP/play-service-account.json"
+
+      - name: Check release notes
+        id: notes
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          shopt -s nullglob
+          files=("$NOTES_DIR"/whatsnew-*)
+          if [ ${#files[@]} -eq 0 ]; then
+            echo "::warning::No $NOTES_DIR/whatsnew-<locale> files; releasing without notes"
+            exit 0
+          fi
+          bad=0
+          for f in "${files[@]}"; do
+            chars=$(LC_ALL=C.UTF-8 wc -m < "$f")
+            if [ -z "$(tr -d '[:space:]' < "$f")" ]; then echo "::error file=$f::Release notes are empty"; bad=1; fi
+            if grep -q 'TODO' "$f"; then echo "::error file=$f::Release notes still contain TODO"; bad=1; fi
+            if [ "$chars" -gt 500 ]; then echo "::error file=$f::$chars characters; Play allows 500"; bad=1; fi
+          done
+          if [ "$GITHUB_EVENT_NAME" = "push" ] && [ -n "$BEFORE" ] && [ "$BEFORE" != "0000000000000000000000000000000000000000" ]; then
+            git fetch --quiet --depth=1 origin "$BEFORE"
+            if git diff --quiet "$BEFORE" HEAD -- "$NOTES_DIR"; then
+              echo "::error::$NOTES_DIR did not change since the last push to this branch. Update the release notes in your PR."
+              bad=1
+            fi
+          fi
+          [ "$bad" -eq 0 ] || exit 1
+          echo "dir=$NOTES_DIR" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ vars.FLUTTER_VERSION || '3.50.0' }}
+          cache: true
+
+      # Projects often ask Gradle for more heap than a hosted runner has.
+      # The user-level gradle.properties overrides the project one, on the runner only.
+      - name: Fit Gradle memory to the runner
+        run: |
+          mkdir -p ~/.gradle
+          echo "org.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g" >> ~/.gradle/gradle.properties
+
+      - run: flutter pub get
+
+      # Uses the project's own gate when it has one (workspace standard), else analyze + test.
+      # Repos with no test/**/*_test.dart files skip flutter test (with a warning) instead of failing.
+      - name: Analyze and test
+        shell: pwsh
+        run: |
+          if (Test-Path scripts/verify_project.ps1) {
+            ./scripts/verify_project.ps1 -SkipBuild
+            exit $LASTEXITCODE
+          }
+          flutter analyze
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $tests = @()
+          if (Test-Path test) { $tests = @(Get-ChildItem test -Recurse -File -Filter '*_test.dart') }
+          if ($tests.Count -eq 0) {
+            Write-Output "::warning::No test/**/*_test.dart files found; skipping flutter test"
+            exit 0
+          }
+          flutter test
+          exit $LASTEXITCODE
+
+      # versionCode = highest versionCode already on Play (any bundle, APK or track release) + 1.
+      # It is read through a temporary Play edit that is deleted again, so nothing changes on Play.
+      # The access token comes straight from the service-account key (standard Google JWT flow).
+      - name: Resolve package name and version
+        id: meta
+        env:
+          PACKAGE_OVERRIDE: ${{ vars.PLAY_PACKAGE_NAME }}
+        run: |
+          pkg="$PACKAGE_OVERRIDE"
+          if [ -z "$pkg" ]; then
+            pkg=$(grep -hoE 'applicationId[[:space:]]*=?[[:space:]]*"[^"]+"' android/app/build.gradle* | head -1 | sed -E 's/.*"([^"]+)".*/\1/')
+          fi
+          if [ -z "$pkg" ]; then echo "::error::Could not read applicationId; set PLAY_PACKAGE_NAME"; exit 1; fi
+          name=$(grep -E '^version:' pubspec.yaml | sed -E 's/^version:[[:space:]]*//; s/\+.*//; s/[[:space:]]*$//')
+
+          key="$RUNNER_TEMP/play-service-account.json"
+          pem="$RUNNER_TEMP/play-key.pem"
+          trap 'rm -f "$pem"' EXIT
+          jq -r .private_key "$key" > "$pem"
+          b64url() { openssl base64 -A | tr '+/' '-_' | tr -d '='; }
+          now=$(date +%s)
+          jwt_head=$(printf '%s' '{"alg":"RS256","typ":"JWT"}' | b64url)
+          jwt_body=$(jq -nc --arg iss "$(jq -r .client_email "$key")" --argjson now "$now" \
+            '{iss: $iss, scope: "https://www.googleapis.com/auth/androidpublisher",
+              aud: "https://oauth2.googleapis.com/token", iat: $now, exp: ($now + 600)}' | b64url)
+          jwt_sig=$(printf '%s.%s' "$jwt_head" "$jwt_body" | openssl dgst -sha256 -sign "$pem" | b64url)
+          # curl that prints the API's error body to the log when a call fails.
+          call() {
+            local out
+            if ! out=$(curl -sS --fail-with-body "$@"); then
+              echo "::error::Request failed: $out" >&2
+              return 1
+            fi
+            printf '%s' "$out"
+          }
+          token=$(call https://oauth2.googleapis.com/token \
+            --data-urlencode 'grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer' \
+            --data-urlencode "assertion=$jwt_head.$jwt_body.$jwt_sig" | jq -r '.access_token // empty')
+          if [ -z "$token" ]; then echo "::error::Could not get a Play access token from PLAY_SERVICE_ACCOUNT_JSON"; exit 1; fi
+          echo "::add-mask::$token"
+
+          api="https://androidpublisher.googleapis.com/androidpublisher/v3/applications/$pkg/edits"
+          auth=(-H "Authorization: Bearer $token")
+          edit=$(call -X POST "${auth[@]}" -H 'Content-Type: application/json' -d '{}' "$api" | jq -r '.id // empty')
+          if [ -z "$edit" ]; then echo "::error::Could not open a Play edit for $pkg"; exit 1; fi
+          trap 'rm -f "$pem"; curl -sS -X DELETE "${auth[@]}" "$api/$edit" > /dev/null || true' EXIT
+          bundles=$(call "${auth[@]}" "$api/$edit/bundles")
+          apks=$(call "${auth[@]}" "$api/$edit/apks")
+          tracks=$(call "${auth[@]}" "$api/$edit/tracks")
+          max=$(printf '%s\n' "$bundles" "$apks" "$tracks" | jq -rs '
+            [ (.[0].bundles // [])[].versionCode,
+              (.[1].apks // [])[].versionCode,
+              (.[2].tracks // [])[].releases[]?.versionCodes[]? ]
+            | map(tonumber) | max // empty')
+          if [ -z "$max" ]; then echo "::error::No versionCode found on Play for $pkg. Upload the first release by hand."; exit 1; fi
+          code=$((max + 1))
+          echo "Highest versionCode on Play: $max"
+          echo "package=$pkg" >> "$GITHUB_OUTPUT"
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          echo "Releasing $pkg $name ($code)"
+
+      - name: Build release AAB
+        run: >
+          flutter build appbundle --release
+          --build-name=${{ steps.meta.outputs.name }}
+          --build-number=${{ steps.meta.outputs.code }}
+
+      - name: Check release signing
+        run: |
+          signer=$(keytool -printcert -jarfile "$AAB_PATH")
+          echo "$signer" | grep -E '^(Owner|Signer)' || true
+          if [ -z "$signer" ] || echo "$signer" | grep -q 'CN=Android Debug'; then
+            echo "::error::AAB is unsigned or signed with the debug key; not uploading"
+            exit 1
+          fi
+
+      # mapping.txt exists only when R8 minify is on; pass it to Play when present.
+      - name: Find mapping file
+        id: mapping
+        run: |
+          f=build/app/outputs/mapping/release/mapping.txt
+          if [ -f "$f" ]; then echo "path=$f" >> "$GITHUB_OUTPUT"; fi
+
+      - name: Upload to Google Play
+        uses: r0adkll/upload-google-play@v1
+        with:
+          serviceAccountJson: ${{ runner.temp }}/play-service-account.json
+          packageName: ${{ steps.meta.outputs.package }}
+          releaseFiles: ${{ env.AAB_PATH }}
+          tracks: ${{ vars.PLAY_TRACK || 'alpha' }}
+          status: ${{ vars.PLAY_RELEASE_STATUS || 'completed' }}
+          releaseName: ${{ steps.meta.outputs.name }} (${{ steps.meta.outputs.code }})
+          whatsNewDirectory: ${{ steps.notes.outputs.dir }}
+          mappingFile: ${{ steps.mapping.outputs.path }}
+
+      - name: Remove key files
+        if: always()
+        run: rm -f android/app/upload-keystore.jks android/key.properties "$RUNNER_TEMP/play-service-account.json"
